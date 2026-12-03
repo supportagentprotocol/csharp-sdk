@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <PackageId>SupportAgentProtocol.Sdk</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>Support Agent Protocol Maintainers</Authors>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <Description>Zero-dependency .NET SDK for the Open Support Agent Protocol (OSAP v1.0).</Description>
+    <RepositoryUrl>https://github.com/supportagentprotocol/csharp-sdk</RepositoryUrl>
+  </PropertyGroup>
+</Project>

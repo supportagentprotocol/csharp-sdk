@@ -1,0 +1,18 @@
+name: OSAP C# SDK CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+      - run: |
+          dotnet build src/SupportAgentProtocol.Sdk/SupportAgentProtocol.Sdk.csproj -c Release
+          dotnet run --project tests/SupportAgentProtocol.Sdk.Tests/SupportAgentProtocol.Sdk.Tests.csproj -c Release

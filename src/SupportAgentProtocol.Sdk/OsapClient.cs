@@ -1,0 +1,152 @@
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace SupportAgentProtocol.Sdk;
+
+public sealed class OsapClient : IDisposable
+{
+    private readonly string _baseUrl;
+    private readonly string _tenantId;
+    private readonly string _agentKey;
+    private readonly string? _hmacSecret;
+    private readonly string? _oidcBearerToken;
+    private readonly HttpClient _http;
+    private readonly bool _ownsHttp;
+
+    public bool IsContained { get; private set; }
+
+    public OsapClient(
+        string baseUrl,
+        string tenantId,
+        string agentKey,
+        string? hmacSecret = null,
+        string? oidcBearerToken = null,
+        HttpClient? httpClient = null)
+    {
+        if (string.IsNullOrWhiteSpace(hmacSecret) && string.IsNullOrWhiteSpace(oidcBearerToken))
+        {
+            throw new ArgumentException("OsapClient requires either hmacSecret or oidcBearerToken (shared API keys are forbidden).");
+        }
+        _baseUrl = baseUrl.TrimEnd('/');
+        _tenantId = tenantId;
+        _agentKey = agentKey;
+        _hmacSecret = hmacSecret;
+        _oidcBearerToken = oidcBearerToken;
+        if (httpClient is not null)
+        {
+            _http = httpClient;
+            _ownsHttp = false;
+        }
+        else
+        {
+            // Never auto-follow redirects (SSRF / credential-leak defense)
+            _http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
+            {
+                Timeout = TimeSpan.FromSeconds(30),
+            };
+            _ownsHttp = true;
+        }
+    }
+
+    public static Dictionary<string, string> SignRequestHeaders(string agentKey, string secret, byte[] rawBody)
+    {
+        var ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
+        var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(12)).ToLowerInvariant();
+        var prefix = Encoding.UTF8.GetBytes($"{ts}.");
+        var material = new byte[prefix.Length + rawBody.Length];
+        Buffer.BlockCopy(prefix, 0, material, 0, prefix.Length);
+        Buffer.BlockCopy(rawBody, 0, material, prefix.Length, rawBody.Length);
+        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret));
+        var sig = Convert.ToHexString(hmac.ComputeHash(material)).ToLowerInvariant();
+        return new Dictionary<string, string>
+        {
+            ["X-CaseZero-Agent"] = agentKey,
+            ["X-CaseZero-Timestamp"] = ts,
+            ["X-CaseZero-Nonce"] = nonce,
+            ["X-CaseZero-Signature"] = $"sha256={sig}",
+        };
+    }
+
+    public Task<JsonDocument> AcquireLeaseAsync(
+        string resourceKey,
+        string proposedAction,
+        string caseReference = "",
+        int leaseSeconds = 90,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = new
+        {
+            agent_key = _agentKey,
+            resource_key = resourceKey,
+            proposed_action = proposedAction,
+            case_reference = caseReference,
+            lease_seconds = leaseSeconds,
+        };
+        return PostJsonAsync($"/agent-api/{_tenantId}/continuity-grid/locks/acquire", payload, cancellationToken);
+    }
+
+    public Task<JsonDocument> ProposeActionAsync(OsapActionProposal proposal, CancellationToken cancellationToken = default)
+        => PostJsonAsync($"/agent-api/{_tenantId}/actions/propose", proposal, cancellationToken);
+
+    private async Task<JsonDocument> PostJsonAsync(string path, object payload, CancellationToken cancellationToken)
+    {
+        if (IsContained)
+        {
+            throw new OsapContainedException(403, "Agent already halted by OSAP kill-switch.");
+        }
+        var raw = JsonSerializer.SerializeToUtf8Bytes(payload);
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{_baseUrl}{path}")
+        {
+            Content = new ByteArrayContent(raw),
+        };
+        req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        if (!string.IsNullOrWhiteSpace(_hmacSecret))
+        {
+            foreach (var kv in SignRequestHeaders(_agentKey, _hmacSecret, raw))
+            {
+                req.Headers.TryAddWithoutValidation(kv.Key, kv.Value);
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(_oidcBearerToken))
+        {
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _oidcBearerToken);
+            req.Headers.TryAddWithoutValidation("X-CaseZero-Agent", _agentKey);
+        }
+
+        using var resp = await _http.SendAsync(req, cancellationToken).ConfigureAwait(false);
+        var text = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+        {
+            var code = (int)resp.StatusCode;
+            if (text.Contains("CONTAINED", StringComparison.OrdinalIgnoreCase))
+            {
+                IsContained = true;
+                throw new OsapContainedException(code, text);
+            }
+            if (text.Contains("STALE_FENCE", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new OsapStaleFenceException(code, text);
+            }
+            if (text.Contains("LOCK_CONFLICT", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new OsapLockConflictException(code, text);
+            }
+            if (text.Contains("RAW_SHELL_FORBIDDEN", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new OsapRawShellForbiddenException(code, text);
+            }
+            throw new OsapException(code, "OSAP_ERROR", text);
+        }
+        return JsonDocument.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text);
+    }
+
+    public void Dispose()
+    {
+        if (_ownsHttp)
+        {
+            _http.Dispose();
+        }
+    }
+}
