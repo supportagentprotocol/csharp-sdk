@@ -62,10 +62,10 @@ public sealed class OsapClient : IDisposable
         var sig = Convert.ToHexString(hmac.ComputeHash(material)).ToLowerInvariant();
         return new Dictionary<string, string>
         {
-            ["X-CaseZero-Agent"] = agentKey,
-            ["X-CaseZero-Timestamp"] = ts,
-            ["X-CaseZero-Nonce"] = nonce,
-            ["X-CaseZero-Signature"] = $"sha256={sig}",
+            ["X-OSAP-Agent"] = agentKey,
+            ["X-OSAP-Timestamp"] = ts,
+            ["X-OSAP-Nonce"] = nonce,
+            ["X-OSAP-Signature"] = $"sha256={sig}",
         };
     }
 
@@ -84,24 +84,52 @@ public sealed class OsapClient : IDisposable
             case_reference = caseReference,
             lease_seconds = leaseSeconds,
         };
-        return PostJsonAsync($"/agent-api/{_tenantId}/continuity-grid/locks/acquire", payload, cancellationToken);
+        return SendJsonAsync(HttpMethod.Post, $"/osap/v1/{_tenantId}/leases/acquire", payload, cancellationToken);
     }
 
-    public Task<JsonDocument> ProposeActionAsync(OsapActionProposal proposal, CancellationToken cancellationToken = default)
-        => PostJsonAsync($"/agent-api/{_tenantId}/actions/propose", proposal, cancellationToken);
+    public Task<JsonDocument> ReleaseLeaseAsync(string lockId, bool promoteQueued = false, CancellationToken cancellationToken = default)
+        => SendJsonAsync(HttpMethod.Post, $"/osap/v1/{_tenantId}/leases/{Uri.EscapeDataString(lockId)}/release", new { agent_key = _agentKey, promote_queued = promoteQueued }, cancellationToken);
 
-    private async Task<JsonDocument> PostJsonAsync(string path, object payload, CancellationToken cancellationToken)
+    public Task<JsonDocument> SubmitFindingAsync(
+        string caseReference,
+        string summary,
+        double confidence = 0.8,
+        IEnumerable<string>? observations = null,
+        string vendor = "",
+        CancellationToken cancellationToken = default)
+        => SendJsonAsync(HttpMethod.Post, $"/osap/v1/{_tenantId}/findings", new
+        {
+            case_reference = caseReference,
+            agent_key = _agentKey,
+            vendor,
+            summary,
+            confidence,
+            observations = (observations ?? Array.Empty<string>()).ToArray(),
+            trust = "untrusted_external_agent_output",
+        }, cancellationToken);
+
+    public Task<JsonDocument> ProposeActionAsync(OsapActionProposal proposal, CancellationToken cancellationToken = default)
+        => SendJsonAsync(HttpMethod.Post, $"/osap/v1/{_tenantId}/actions/propose", proposal, cancellationToken);
+
+    public Task<JsonDocument> HandoffCapsuleAsync(object capsule, CancellationToken cancellationToken = default)
+        => SendJsonAsync(HttpMethod.Post, $"/osap/v1/{_tenantId}/capsules/handoff", capsule, cancellationToken);
+
+    public Task<JsonDocument> GetTrustReceiptAsync(string caseReference, CancellationToken cancellationToken = default)
+        => SendJsonAsync(HttpMethod.Get, $"/osap/v1/{_tenantId}/receipts/{Uri.EscapeDataString(caseReference)}", null, cancellationToken);
+
+    private async Task<JsonDocument> SendJsonAsync(HttpMethod method, string path, object? payload, CancellationToken cancellationToken)
     {
-        if (IsContained)
+        if (IsContained && method != HttpMethod.Get)
         {
             throw new OsapContainedException(403, "Agent already halted by OSAP kill-switch.");
         }
-        var raw = JsonSerializer.SerializeToUtf8Bytes(payload);
-        using var req = new HttpRequestMessage(HttpMethod.Post, $"{_baseUrl}{path}")
+        var raw = payload is not null ? JsonSerializer.SerializeToUtf8Bytes(payload) : Array.Empty<byte>();
+        using var req = new HttpRequestMessage(method, $"{_baseUrl}{path}");
+        if (method != HttpMethod.Get)
         {
-            Content = new ByteArrayContent(raw),
-        };
-        req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+            req.Content = new ByteArrayContent(raw);
+            req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        }
         if (!string.IsNullOrWhiteSpace(_hmacSecret))
         {
             foreach (var kv in SignRequestHeaders(_agentKey, _hmacSecret, raw))
@@ -112,7 +140,7 @@ public sealed class OsapClient : IDisposable
         else if (!string.IsNullOrWhiteSpace(_oidcBearerToken))
         {
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _oidcBearerToken);
-            req.Headers.TryAddWithoutValidation("X-CaseZero-Agent", _agentKey);
+            req.Headers.TryAddWithoutValidation("X-OSAP-Agent", _agentKey);
         }
 
         using var resp = await _http.SendAsync(req, cancellationToken).ConfigureAwait(false);

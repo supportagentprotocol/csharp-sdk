@@ -39,10 +39,11 @@ var sampleBody = Encoding.UTF8.GetBytes("{\"capability\":\"apps.restart_revision
 var hdrs = OsapClient.SignRequestHeaders("orders-sre-analyst", "cs-secret-1", sampleBody);
 using (var h = new HMACSHA256(Encoding.UTF8.GetBytes("cs-secret-1")))
 {
-    var prefix = Encoding.UTF8.GetBytes($"{hdrs["X-CaseZero-Timestamp"]}.");
+    var prefix = Encoding.UTF8.GetBytes($"{hdrs["X-OSAP-Timestamp"]}.");
     var mat = prefix.Concat(sampleBody).ToArray();
     var expectedSig = "sha256=" + Convert.ToHexString(h.ComputeHash(mat)).ToLowerInvariant();
-    Assert(hdrs["X-CaseZero-Signature"] == expectedSig, "HMAC-SHA256 mismatch");
+    Assert(hdrs["X-OSAP-Signature"] == expectedSig, "HMAC-SHA256 mismatch");
+    Assert(hdrs["X-OSAP-Agent"] == "orders-sre-analyst", "X-OSAP-Agent mismatch");
 }
 Console.WriteLine("[PASS] Test 2: Manifest builder & per-agent HMAC-SHA256 signing verified");
 
