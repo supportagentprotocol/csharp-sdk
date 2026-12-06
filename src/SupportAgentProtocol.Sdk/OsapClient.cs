@@ -96,17 +96,43 @@ public sealed class OsapClient : IDisposable
         double confidence = 0.8,
         IEnumerable<string>? observations = null,
         string vendor = "",
+        string targetResource = "",
         CancellationToken cancellationToken = default)
-        => SendJsonAsync(HttpMethod.Post, $"/osap/v1/{_tenantId}/findings", new
+    {
+        if (string.IsNullOrWhiteSpace(caseReference) && string.IsNullOrWhiteSpace(targetResource))
         {
-            case_reference = caseReference,
-            agent_key = _agentKey,
-            vendor,
-            summary,
-            confidence,
-            observations = (observations ?? Array.Empty<string>()).ToArray(),
-            trust = "untrusted_external_agent_output",
-        }, cancellationToken);
+            throw new ArgumentException("SubmitFindingAsync requires caseReference or targetResource.");
+        }
+        var payload = new Dictionary<string, object?>
+        {
+            ["agent_key"] = _agentKey,
+            ["vendor"] = vendor,
+            ["summary"] = summary,
+            ["confidence"] = confidence,
+            ["observations"] = (observations ?? Array.Empty<string>()).ToArray(),
+            ["trust"] = "untrusted_external_agent_output",
+        };
+        if (!string.IsNullOrWhiteSpace(caseReference))
+        {
+            payload["case_reference"] = caseReference;
+        }
+        if (!string.IsNullOrWhiteSpace(targetResource))
+        {
+            payload["target_resource"] = targetResource;
+        }
+        return SendJsonAsync(HttpMethod.Post, $"/osap/v1/{_tenantId}/findings", payload, cancellationToken);
+    }
+
+    public Task<JsonDocument> GetCaseContextAsync(
+        string caseReference,
+        string targetResource = "",
+        CancellationToken cancellationToken = default)
+    {
+        var query = string.IsNullOrWhiteSpace(targetResource)
+            ? string.Empty
+            : $"?target_resource={Uri.EscapeDataString(targetResource)}";
+        return SendJsonAsync(HttpMethod.Get, $"/osap/v1/{_tenantId}/cases/{Uri.EscapeDataString(caseReference)}/context{query}", null, cancellationToken);
+    }
 
     public Task<JsonDocument> ProposeActionAsync(OsapActionProposal proposal, CancellationToken cancellationToken = default)
         => SendJsonAsync(HttpMethod.Post, $"/osap/v1/{_tenantId}/actions/propose", proposal, cancellationToken);

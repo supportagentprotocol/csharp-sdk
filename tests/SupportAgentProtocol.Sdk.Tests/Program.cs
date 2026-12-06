@@ -21,7 +21,10 @@ var fp = OsapManifest.ComputeFingerprint(
 );
 const string expectedPythonTsHash = "7e01a081178595a5ce9c81bdb60a3f776721060407d0a4a2fb108b422afa2374";
 Assert(fp == expectedPythonTsHash, $"Cross-language SHA-256 mismatch: expected {expectedPythonTsHash}, got {fp}");
-Console.WriteLine("[PASS] Test 1: C# manifest_fingerprint matches Python & TypeScript byte-for-byte");
+var argsSha = OsapManifest.ComputeArgumentsSha256(new Dictionary<string, object?> { ["min_replicas"] = 4, ["app_name"] = "orders-api" });
+const string expectedArgsSha = "430e7d86b62ad814ac47ae0736916b332dc938b96f008964aa798573083076b6";
+Assert(argsSha == expectedArgsSha, $"Cross-language arguments_sha256 mismatch: expected {expectedArgsSha}, got {argsSha}");
+Console.WriteLine("[PASS] Test 1: C# manifest_fingerprint & arguments_sha256 match Python & TypeScript byte-for-byte");
 
 // Test 2: Manifest defaults & HMAC header signing
 var manifest = OsapManifest.Create(
@@ -72,9 +75,15 @@ var serverTask = Task.Run(async () =>
         using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
         var raw = await reader.ReadToEndAsync();
         var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(raw) ? "{}" : raw);
+        var path = ctx.Request.Url?.AbsolutePath ?? "";
         int code;
         string respJson;
-        if (contained)
+        if (ctx.Request.HttpMethod == "GET" && path.EndsWith("/context", StringComparison.Ordinal))
+        {
+            code = 200;
+            respJson = "{\"osap_version\":\"1.0\",\"handover_type\":\"osap.case_context.v1\",\"case_reference\":\"INC0091201\"}";
+        }
+        else if (contained)
         {
             code = 403;
             respJson = "{\"error\":\"CONTAINED\"}";
@@ -146,7 +155,11 @@ try
     }
     catch (OsapContainedException) { gotContained = true; }
     Assert(gotContained && client.IsContained, "Expected OsapContainedException and IsContained=true");
-    Console.WriteLine("[PASS] Test 3: Live HTTP RAW_SHELL_FORBIDDEN, pending_approval, and CONTAINED halt verified");
+
+    // 3d: Pull handover context (GET /osap/v1/{tid}/cases/{ref}/context)
+    using var caseCtx = await client.GetCaseContextAsync("INC0091201", targetResource: "orders-api");
+    Assert(caseCtx.RootElement.GetProperty("handover_type").GetString() == "osap.case_context.v1", "Expected osap.case_context.v1");
+    Console.WriteLine("[PASS] Test 3: Live HTTP RAW_SHELL_FORBIDDEN, pending_approval, CONTAINED halt, and GetCaseContextAsync verified");
 }
 finally
 {

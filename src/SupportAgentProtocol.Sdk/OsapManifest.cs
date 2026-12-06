@@ -96,6 +96,31 @@ public sealed class OsapManifest
         return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
+    private static object? CanonicalizeValue(object? value) => value switch
+    {
+        IDictionary<string, object?> dict => dict
+            .OrderBy(kv => kv.Key, StringComparer.Ordinal)
+            .ToDictionary(kv => kv.Key, kv => CanonicalizeValue(kv.Value)),
+        System.Collections.IDictionary nonGeneric => nonGeneric.Keys.Cast<object>()
+            .Select(k => k.ToString() ?? string.Empty)
+            .OrderBy(k => k, StringComparer.Ordinal)
+            .ToDictionary(k => k, k => CanonicalizeValue(nonGeneric[k])),
+        IEnumerable<object?> seq when value is not string => seq.Select(CanonicalizeValue).ToArray(),
+        _ => value,
+    };
+
+    /// <summary>
+    /// Computes the normative OSAP v1.0 Section 3.4 canonical SHA-256 of proposal arguments.
+    /// Produces byte-for-byte identical output to python-sdk and typescript-sdk.
+    /// </summary>
+    public static string ComputeArgumentsSha256(IDictionary<string, object?>? arguments)
+    {
+        var canonicalObj = CanonicalizeValue(arguments ?? new Dictionary<string, object?>());
+        var canonicalJson = JsonSerializer.Serialize(canonicalObj, CanonicalOptions);
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(canonicalJson));
+        return Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
     public static OsapManifest Create(
         string agentId,
         string agentName,
