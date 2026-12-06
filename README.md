@@ -27,7 +27,7 @@ var manifest = OsapManifest.Create(
 );
 
 using var client = new OsapClient(
-    baseUrl: "https://casezero.io",
+    baseUrl: "https://control-plane.example.com",
     tenantId: "tenant_example",
     agentKey: "orders-sre-analyst",
     hmacSecret: Environment.GetEnvironmentVariable("OSAP_AGENT_SECRET")!
