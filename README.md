@@ -4,9 +4,9 @@ Zero-dependency Apache-2.0 **.NET / C# SDK** for making any Support or SRE AI ag
 
 ## Features
 * **Zero third-party dependencies** — pure `System.Text.Json`, `System.Security.Cryptography`, and `System.Net.Http`.
-* **Cross-language SHA-256 parity** — `OsapManifest.ComputeFingerprint()` and `OsapManifest.ComputeArgumentsSha256()` match `python-sdk` and `typescript-sdk` byte-for-byte.
+* **Cross-language SHA-256 parity** — `OsapManifest.ComputeFingerprint()` matches `python-sdk` and `typescript-sdk` byte-for-byte.
 * **Per-agent authentication** — OIDC workload Bearer token (Entra Managed Identity / FIC), revocable per-agent Bearer token, or timed per-agent HMAC-SHA256 + timestamp + replay nonce.
-* **Full 7-operation OSAP wire surface** — `AcquireLeaseAsync`, `ReleaseLeaseAsync`, `SubmitFindingAsync` (by `caseReference` or `targetResource`), `GetCaseContextAsync`, `ProposeActionAsync`, `HandoffCapsuleAsync`, and `GetTrustReceiptAsync`.
+* **6 agent-side wire operations** — `AcquireLeaseAsync`, `ReleaseLeaseAsync`, `SubmitFindingAsync` (by `caseReference` or `targetResource`), `ProposeActionAsync`, `HandoffCapsuleAsync`, and `GetTrustReceiptAsync`.
 * **Fail-safe error handling** — typed `OsapContainedException` (auto-halts client on `403 CONTAINED`), `OsapStaleFenceException`, `OsapLockConflictException`, and `OsapRawShellForbiddenException`.
 
 ## Quickstart

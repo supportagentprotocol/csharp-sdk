@@ -123,17 +123,6 @@ public sealed class OsapClient : IDisposable
         return SendJsonAsync(HttpMethod.Post, $"/osap/v1/{_tenantId}/findings", payload, cancellationToken);
     }
 
-    public Task<JsonDocument> GetCaseContextAsync(
-        string caseReference,
-        string targetResource = "",
-        CancellationToken cancellationToken = default)
-    {
-        var query = string.IsNullOrWhiteSpace(targetResource)
-            ? string.Empty
-            : $"?target_resource={Uri.EscapeDataString(targetResource)}";
-        return SendJsonAsync(HttpMethod.Get, $"/osap/v1/{_tenantId}/cases/{Uri.EscapeDataString(caseReference)}/context{query}", null, cancellationToken);
-    }
-
     public Task<JsonDocument> ProposeActionAsync(OsapActionProposal proposal, CancellationToken cancellationToken = default)
         => SendJsonAsync(HttpMethod.Post, $"/osap/v1/{_tenantId}/actions/propose", proposal, cancellationToken);
 
