@@ -126,6 +126,21 @@ public sealed class OsapClient : IDisposable
     public Task<JsonDocument> ProposeActionAsync(OsapActionProposal proposal, CancellationToken cancellationToken = default)
         => SendJsonAsync(HttpMethod.Post, $"/osap/v1/{_tenantId}/actions/propose", proposal, cancellationToken);
 
+    /// <summary>May this agent make its approved change now? (OSAP v1.1)</summary>
+    public Task<JsonDocument> GetPermitStatusAsync(string permitId, int waitSeconds = 0, CancellationToken cancellationToken = default)
+        => SendJsonAsync(HttpMethod.Get, $"/osap/v1/{_tenantId}/permits/{Uri.EscapeDataString(permitId)}{(waitSeconds > 0 ? $"?wait={Math.Min(20, waitSeconds)}" : "")}", null, cancellationToken);
+
+    /// <summary>End the permit. The access closes at once. Call it also when the change was not made. (OSAP v1.1)</summary>
+    public Task<JsonDocument> ReportDoneAsync(string permitId, string note = "", CancellationToken cancellationToken = default)
+        => SendJsonAsync(HttpMethod.Post, $"/osap/v1/{_tenantId}/permits/{Uri.EscapeDataString(permitId)}/done", new { note }, cancellationToken);
+
+    /// <summary>True only while the agent's own permit is open. Check it right before the change. (OSAP v1.1)</summary>
+    public static bool MayChangeNow(JsonElement status, DateTimeOffset? now = null)
+        => status.TryGetProperty("may_change_now", out var may) && may.ValueKind == JsonValueKind.True
+            && status.TryGetProperty("state", out var state) && state.ValueKind == JsonValueKind.String && state.GetString() == "open"
+            && status.TryGetProperty("until", out var until) && until.ValueKind == JsonValueKind.String && until.TryGetDateTimeOffset(out var end)
+            && (now ?? DateTimeOffset.UtcNow) < end;
+
     public Task<JsonDocument> HandoffCapsuleAsync(object capsule, CancellationToken cancellationToken = default)
         => SendJsonAsync(HttpMethod.Post, $"/osap/v1/{_tenantId}/capsules/handoff", capsule, cancellationToken);
 
@@ -163,7 +178,7 @@ public sealed class OsapClient : IDisposable
         if (!resp.IsSuccessStatusCode)
         {
             var code = (int)resp.StatusCode;
-            if (text.Contains("CONTAINED", StringComparison.OrdinalIgnoreCase))
+            if (text.Contains("CONTAINED", StringComparison.OrdinalIgnoreCase) || text.Contains("EXTERNAL_AGENT_BLOCKED", StringComparison.OrdinalIgnoreCase))
             {
                 IsContained = true;
                 throw new OsapContainedException(code, text);

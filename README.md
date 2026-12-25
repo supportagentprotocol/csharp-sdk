@@ -45,6 +45,20 @@ var result = await client.ProposeActionAsync(new OsapActionProposal
 });
 ```
 
+## Make One Approved Change Yourself (v1.1)
+
+With a permit, your agent makes an approved change with its own tools. It has no write access before the approval and none afterwards.
+
+```csharp
+var permitId = result.RootElement.GetProperty("permit_id").GetString()!;
+using var status = await client.GetPermitStatusAsync(permitId, waitSeconds: 20);   // repeat until it is open
+if (OsapClient.MayChangeNow(status.RootElement))
+{
+    // Make exactly the approved change here, and only until "until".
+    await client.ReportDoneAsync(permitId, "Restarted it.");                       // the access closes at once
+}
+```
+
 ## Build & Test
 
 ```bash

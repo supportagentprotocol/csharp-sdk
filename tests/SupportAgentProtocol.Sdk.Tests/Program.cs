@@ -155,4 +155,20 @@ finally
     await serverTask;
 }
 
-Console.WriteLine("All 3 C# OSAP SDK tests passed.");
+// Test 4: Permit rule (v1.1): change something only while the agent's own permit is open
+bool May(string json) => OsapClient.MayChangeNow(JsonDocument.Parse(json).RootElement, new DateTimeOffset(2026, 12, 25, 10, 0, 0, TimeSpan.Zero));
+Assert(May("""{"state":"open","may_change_now":true,"until":"2026-12-25T10:10:00Z"}"""), "An open permit allows the change");
+foreach (var no in new[]
+{
+    """{"state":"open","may_change_now":true,"until":"2026-12-25T10:00:00Z"}""",
+    """{"state":"open","may_change_now":true}""",
+    """{"state":"closing","may_change_now":true,"until":"2026-12-25T10:10:00Z"}""",
+    """{"state":"waiting_for_approval","may_change_now":false}""",
+    "{}",
+})
+{
+    Assert(!May(no), $"No change is allowed for {no}");
+}
+Console.WriteLine("[PASS] Test 4: Permit rule verified");
+
+Console.WriteLine("All 4 C# OSAP SDK tests passed.");
